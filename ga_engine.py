@@ -5,6 +5,7 @@ crossover, and bit-flip mutation.  The engine is dataset-agnostic — callers
 inject a fitness function at evolution time.
 """
 
+import math
 import random
 from typing import Callable
 
@@ -30,6 +31,10 @@ def create_population(size: int, length: int) -> list[list[int]]:
     list[list[int]]
         A population of binary chromosomes.
     """
+    if size < 2:
+        raise ValueError(f"size must be >= 2; got {size}")
+    if length < 1:
+        raise ValueError(f"length must be >= 1; got {length}")
     return [np.random.randint(2, size=length).tolist() for _ in range(size)]
 
 
@@ -63,29 +68,57 @@ def evolve(
         Its fitness score.
     population : list[list[int]]
         The final generation (can be fed back into another ``evolve`` call).
-    """
-    num_genes = len(population[0])
-    best_chromosome: list[int] | None = None
-    best_fitness: float = 0.0
 
-    for _ in range(generations):
+    Raises
+    ------
+    ValueError
+        If the arguments or the population are invalid, or if ``fitness_fn``
+        returns a non-finite score.
+    RuntimeError
+        If no best chromosome could be determined.
+    """
+    if generations < 1:
+        raise ValueError(f"generations must be >= 1; got {generations}")
+    if population_size < 2:
+        raise ValueError(f"population_size must be >= 2; got {population_size}")
+    if not 0.0 <= mutation_rate <= 1.0:
+        raise ValueError(f"mutation_rate must be in [0, 1]; got {mutation_rate}")
+    if not population:
+        raise ValueError("population must contain at least one chromosome")
+
+    num_genes = len(population[0])
+    if num_genes < 1:
+        raise ValueError("chromosomes must contain at least one gene")
+    if any(len(chrom) != num_genes for chrom in population):
+        raise ValueError(
+            f"all chromosomes must have length {num_genes}; population is ragged"
+        )
+
+    best_chromosome: list[int] | None = None
+    best_fitness = float("-inf")
+
+    for generation in range(generations):
         # 1. Evaluate fitness
         fitness_scores = [fitness_fn(chrom) for chrom in population]
+        if any(not math.isfinite(score) for score in fitness_scores):
+            raise ValueError(
+                f"fitness_fn returned a non-finite score in generation "
+                f"{generation}: {fitness_scores}"
+            )
 
         # Track the global best
         max_fitness = max(fitness_scores)
         if max_fitness > best_fitness:
             best_fitness = max_fitness
-            best_chromosome = population[fitness_scores.index(max_fitness)]
+            best_chromosome = list(population[fitness_scores.index(max_fitness)])
 
         # 2. Selection — keep top 50 %
-        sorted_pop = [
-            x
-            for _, x in sorted(
-                zip(fitness_scores, population), reverse=True
-            )
-        ]
-        parents = sorted_pop[: population_size // 2]
+        ranked = sorted(
+            range(len(population)),
+            key=lambda i: fitness_scores[i],
+            reverse=True,
+        )
+        parents = [population[i] for i in ranked[: max(2, population_size // 2)]]
 
         # 3. Crossover & mutation
         next_generation: list[list[int]] = []
@@ -94,7 +127,7 @@ def evolve(
             p2 = random.choice(parents)
 
             # Single-point crossover
-            crossover_point = random.randint(1, num_genes - 1)
+            crossover_point = random.randint(1, num_genes - 1) if num_genes > 1 else 1
             child = p1[:crossover_point] + p2[crossover_point:]
 
             # Bit-flip mutation
@@ -105,5 +138,11 @@ def evolve(
             next_generation.append(child)
 
         population = next_generation
+
+    if best_chromosome is None:
+        raise RuntimeError(
+            "evolution finished without a best chromosome; "
+            "fitness_fn produced no usable scores"
+        )
 
     return best_chromosome, best_fitness, population

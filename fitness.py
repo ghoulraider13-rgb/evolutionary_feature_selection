@@ -28,6 +28,9 @@ def load_dataset(test_size: float = 0.3, random_state: int = 42):
     total_features : int
         Number of features in the dataset.
     """
+    if not 0.0 < test_size < 1.0:
+        raise ValueError(f"test_size must be in (0, 1); got {test_size!r}")
+
     data = load_breast_cancer()
     X, y = data.data, data.target
     total_features = X.shape[1]
@@ -64,6 +67,17 @@ def evaluate_fitness(
     float
         Accuracy on the test set expressed as a percentage (0–100).
     """
+    num_genes = X_train.shape[1]
+    if len(chromosome) != num_genes:
+        raise ValueError(
+            f"chromosome length {len(chromosome)} does not match the "
+            f"{num_genes} features in X_train"
+        )
+    if X_test.shape[1] != num_genes:
+        raise ValueError(
+            f"X_test has {X_test.shape[1]} features but X_train has {num_genes}"
+        )
+
     if np.sum(chromosome) == 0:
         return 0.0
 

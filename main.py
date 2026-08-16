@@ -18,12 +18,36 @@ from fitness import evaluate_fitness, load_dataset
 from ga_engine import POPULATION_SIZE, create_population, evolve
 
 
-def main() -> None:
-    # Ensure emoji / Unicode prints cleanly on Windows cp1252 consoles
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+def _configure_unicode_output() -> None:
+    """Print emoji cleanly on Windows cp1252 consoles, where supported.
 
-    warnings.filterwarnings("ignore")
+    ``reconfigure`` is unavailable when stdout/stderr are replaced by streams
+    that are not :class:`io.TextIOWrapper` (pytest capture, some CI wrappers).
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError) as exc:
+            print(
+                f"Warning: could not switch output stream to UTF-8: {exc}",
+                file=sys.stderr,
+            )
+
+
+def main() -> int:
+    """Run the three trials and return a process exit code.
+
+    Returns 0 when evolution matched or beat the baseline, 1 when it regressed.
+    """
+    _configure_unicode_output()
+
+    # Hide only sklearn's noisy version/deprecation chatter; real warnings
+    # (e.g. convergence or data issues) must stay visible.
+    warnings.filterwarnings("ignore", category=FutureWarning)
+    warnings.filterwarnings("ignore", category=DeprecationWarning)
 
     print("🚀 INITIALIZING EVOLUTIONARY FEATURE SELECTOR...")
     print("-" * 50)
@@ -103,7 +127,14 @@ def main() -> None:
             "The model got trapped in a local minimum. "
             "Increase population size or mutation rate."
         )
+        return 1
+
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        sys.exit(main())
+    except (ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(2)
