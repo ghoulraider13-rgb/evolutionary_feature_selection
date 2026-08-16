@@ -6,42 +6,77 @@ Runs three trials on the breast cancer dataset:
   3. Apex    — 10 additional generations (15 total).
 """
 
-import sys
 import warnings
 from functools import partial
+from typing import Callable
 
 import numpy as np
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score
 
 from fitness import evaluate_fitness, load_dataset
 from ga_engine import POPULATION_SIZE, create_population, evolve
+from utils import (
+    configure_console,
+    print_heading,
+    print_rule,
+    print_trial_result,
+    train_and_score,
+)
+
+
+def run_evolution_trial(
+    title: str,
+    accuracy_label: str,
+    population: list[list[int]],
+    generations: int,
+    fitness_fn: Callable[[list[int]], float],
+    total_features: int,
+) -> tuple[int, float, list[list[int]]]:
+    """Evolve ``population`` for ``generations`` and report the outcome.
+
+    Returns the number of features retained by the best chromosome, its
+    accuracy, and the final generation.
+    """
+    print(title)
+    best_chromosome, accuracy, population = evolve(
+        population, generations=generations, fitness_fn=fitness_fn
+    )
+    features_used = int(np.sum(best_chromosome))
+
+    print_trial_result(
+        "Features Retained",
+        features_used,
+        total_features,
+        accuracy_label,
+        accuracy,
+    )
+    return features_used, accuracy, population
 
 
 def main() -> None:
     # Ensure emoji / Unicode prints cleanly on Windows cp1252 consoles
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    configure_console()
 
     warnings.filterwarnings("ignore")
 
     print("🚀 INITIALIZING EVOLUTIONARY FEATURE SELECTOR...")
-    print("-" * 50)
+    print_rule()
 
     # ── Load dataset ────────────────────────────────────
     X_train, X_test, y_train, y_test, total_features = load_dataset()
     print(f"Dataset Loaded: {total_features} total features available.")
-    print("-" * 50)
+    print_rule()
 
     # ── Trial 1: Baseline (Generation 0) ────────────────
     print("▶ TRIAL 1: BASELINE (No Evolution)")
-    baseline_model = RandomForestClassifier(random_state=42)
-    baseline_model.fit(X_train, y_train)
-    baseline_preds = baseline_model.predict(X_test)
-    trial_1_accuracy = accuracy_score(y_test, baseline_preds) * 100
+    trial_1_accuracy = train_and_score(X_train, X_test, y_train, y_test)
 
-    print(f"Features Used: {total_features} / {total_features}")
-    print(f"Baseline Accuracy: {trial_1_accuracy:.2f}%\n")
+    print_trial_result(
+        "Features Used",
+        total_features,
+        total_features,
+        "Baseline Accuracy",
+        trial_1_accuracy,
+    )
 
     # ── Bind the fitness function to the current split ──
     fitness_fn = partial(
@@ -56,29 +91,29 @@ def main() -> None:
     current_population = create_population(POPULATION_SIZE, total_features)
 
     # ── Trial 2: Midpoint Evolution (Gen 5) ─────────────
-    print("▶ TRIAL 2: MIDPOINT EVOLUTION (5 Generations)")
-    best_chrom_5, trial_2_accuracy, current_population = evolve(
-        current_population, generations=5, fitness_fn=fitness_fn
+    _, _, current_population = run_evolution_trial(
+        "▶ TRIAL 2: MIDPOINT EVOLUTION (5 Generations)",
+        "Midpoint Accuracy",
+        current_population,
+        generations=5,
+        fitness_fn=fitness_fn,
+        total_features=total_features,
     )
-    features_used_5 = int(np.sum(best_chrom_5))
-
-    print(f"Features Retained: {features_used_5} / {total_features}")
-    print(f"Midpoint Accuracy: {trial_2_accuracy:.2f}%\n")
 
     # ── Trial 3: Apex Evolution (Gen 15) ────────────────
-    print("▶ TRIAL 3: APEX EVOLUTION (+10 Generations)")
-    best_chrom_15, trial_3_accuracy, _ = evolve(
-        current_population, generations=10, fitness_fn=fitness_fn
+    features_used_15, trial_3_accuracy, _ = run_evolution_trial(
+        "▶ TRIAL 3: APEX EVOLUTION (+10 Generations)",
+        "Apex Accuracy",
+        current_population,
+        generations=10,
+        fitness_fn=fitness_fn,
+        total_features=total_features,
     )
-    features_used_15 = int(np.sum(best_chrom_15))
-
-    print(f"Features Retained: {features_used_15} / {total_features}")
-    print(f"Apex Accuracy: {trial_3_accuracy:.2f}%\n")
 
     # ── Verification Dashboard ──────────────────────────
-    print("=" * 50)
-    print("🏆 FINAL EVOLUTION REPORT")
-    print("=" * 50)
+    print_heading("🏆 FINAL EVOLUTION REPORT")
+
+    features_dropped = total_features - features_used_15
 
     if trial_3_accuracy > trial_1_accuracy:
         print("✅ EVOLUTION SUCCESSFUL!")
@@ -88,14 +123,14 @@ def main() -> None:
         )
         print(
             f"It achieved this while dropping "
-            f"{total_features - features_used_15} unnecessary features!"
+            f"{features_dropped} unnecessary features!"
         )
     elif trial_3_accuracy == trial_1_accuracy:
         print("⚠️ EVOLUTION STAGNATED.")
         print(
             f"Accuracy remained at {trial_1_accuracy:.2f}%. However, it "
             f"optimised efficiency by dropping "
-            f"{total_features - features_used_15} features."
+            f"{features_dropped} features."
         )
     else:
         print("❌ EVOLUTION FAILED.")
