@@ -6,12 +6,12 @@ algorithm to score candidate feature subsets.
 
 import numpy as np
 from sklearn.datasets import load_breast_cancer
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score
 from sklearn.model_selection import train_test_split
 
+from utils import RANDOM_STATE, selected_indices, train_and_score
 
-def load_dataset(test_size: float = 0.3, random_state: int = 42):
+
+def load_dataset(test_size: float = 0.3, random_state: int = RANDOM_STATE):
     """Load the breast cancer dataset and return train/test splits.
 
     Parameters
@@ -44,7 +44,7 @@ def evaluate_fitness(
     X_test: np.ndarray,
     y_train: np.ndarray,
     y_test: np.ndarray,
-    random_state: int = 42,
+    random_state: int = RANDOM_STATE,
 ) -> float:
     """Score a binary chromosome by training an RF on the selected features.
 
@@ -67,13 +67,12 @@ def evaluate_fitness(
     if np.sum(chromosome) == 0:
         return 0.0
 
-    selected = [i for i, val in enumerate(chromosome) if val == 1]
+    selected = selected_indices(chromosome)
 
-    X_train_sub = X_train[:, selected]
-    X_test_sub = X_test[:, selected]
-
-    model = RandomForestClassifier(random_state=random_state)
-    model.fit(X_train_sub, y_train)
-    preds = model.predict(X_test_sub)
-
-    return accuracy_score(y_test, preds) * 100
+    return train_and_score(
+        X_train[:, selected],
+        X_test[:, selected],
+        y_train,
+        y_test,
+        random_state=random_state,
+    )
